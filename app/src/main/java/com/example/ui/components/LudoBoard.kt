@@ -354,12 +354,12 @@ fun LudoBoard(
             // Draw center 3x3 Finish Pinwheel triangles
             drawCenterHomeTriangles(cell)
 
-            // Crisp clean outer edge border matching the flush board in screenshot
+            // Crisp black outer edge border around the board
             drawRect(
-                color = gridLineColor,
+                color = Color.Black,
                 topLeft = Offset.Zero,
                 size = Size(boardSide, boardSide),
-                style = Stroke(width = cell * 0.022f),
+                style = Stroke(width = cell * 0.028f),
             )
 
             // Draw fading step trail ripples beneath moving pawns
@@ -452,8 +452,8 @@ fun LudoBoard(
             }
         }
 
-        // Accessible 48.dp minimum touch targets over legal pawns
-        if (gameState.turnPhase == TurnPhase.SELECTING_TOKEN) {
+        // Accessible 48.dp minimum touch targets over legal pawns (human turns only)
+        if (gameState.turnPhase == TurnPhase.SELECTING_TOKEN && !gameState.currentPlayer.isComputer) {
             val touchSizeDp = 48.dp
             val touchSizePx = with(LocalDensity.current) { touchSizeDp.toPx() }
             positionedTokens.filter { it.isLegal }.forEach { item ->
@@ -971,4 +971,46 @@ private fun DrawScope.drawMapPinPawn(
         topLeft = Offset(headCenter.x - shineW / 2f, shineTop),
         size = Size(shineW, shineH),
     )
+
+    // Protective mask overlay when token is shielded in MASK mode
+    if (token.hasMask) {
+        val maskTop = headCenter.y + jewelR * 0.04f
+        val maskBottom = headCenter.y + jewelR * 0.88f
+        val maskHalfW = jewelR * 0.78f
+        val strapStroke = cell * 0.018f * effectiveScale
+        drawLine(
+            color = Color.White,
+            start = Offset(headCenter.x - jewelR * 0.96f, maskTop + (maskBottom - maskTop) * 0.2f),
+            end = Offset(headCenter.x - maskHalfW, maskTop + (maskBottom - maskTop) * 0.3f),
+            strokeWidth = strapStroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = Color.White,
+            start = Offset(headCenter.x + jewelR * 0.96f, maskTop + (maskBottom - maskTop) * 0.2f),
+            end = Offset(headCenter.x + maskHalfW, maskTop + (maskBottom - maskTop) * 0.3f),
+            strokeWidth = strapStroke,
+            cap = StrokeCap.Round,
+        )
+        val maskPath = Path().apply {
+            moveTo(headCenter.x - maskHalfW, maskTop + jewelR * 0.06f)
+            quadraticTo(headCenter.x, maskTop - jewelR * 0.10f, headCenter.x + maskHalfW, maskTop + jewelR * 0.06f)
+            lineTo(headCenter.x + maskHalfW * 0.76f, maskBottom - jewelR * 0.08f)
+            quadraticTo(headCenter.x, maskBottom + jewelR * 0.10f, headCenter.x - maskHalfW * 0.76f, maskBottom - jewelR * 0.08f)
+            close()
+        }
+        drawPath(
+            path = maskPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(Color(0xFF7BE7F5), Color(0xFF1EBBD7)),
+                startY = maskTop,
+                endY = maskBottom,
+            ),
+        )
+        drawPath(
+            path = maskPath,
+            color = Color.White,
+            style = Stroke(width = cell * 0.016f * effectiveScale, join = StrokeJoin.Round),
+        )
+    }
 }

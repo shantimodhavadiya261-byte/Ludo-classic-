@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -68,7 +67,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.game.AiDifficulty
 import com.example.game.BoardEffectEvent
+import com.example.game.GameCategory
 import com.example.game.GameState
 import com.example.game.Player
 import com.example.game.PlayerColor
@@ -144,21 +145,24 @@ fun GameScreen(
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(
+                        BoxWithConstraints(
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxHeight(),
+                                .fillMaxHeight()
+                                .padding(8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            LudoBoard(
-                                gameState = gameState,
-                                onTokenTap = onTokenTap,
-                                boardEffect = boardEffect,
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .aspectRatio(1f, matchHeightConstraintsFirst = true)
-                                    .shadow(16.dp, RoundedCornerShape(6.dp)),
-                            )
+                            val boardSide = minOf(maxWidth, maxHeight)
+                            BoardFrame(
+                                modifier = Modifier.size(boardSide),
+                            ) {
+                                LudoBoard(
+                                    gameState = gameState,
+                                    onTokenTap = onTokenTap,
+                                    boardEffect = boardEffect,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                         }
 
                         Column(
@@ -169,6 +173,9 @@ fun GameScreen(
                             verticalArrangement = Arrangement.SpaceBetween,
                         ) {
                             GameTopBar(
+                                category = gameState.category,
+                                aiDifficulty = if (gameState.hasComputerPlayers) gameState.aiDifficulty else null,
+                                isTeamUp = gameState.isTeamUp,
                                 autoMoveEnabled = gameState.autoMoveSingleOption,
                                 soundEnabled = soundEnabled,
                                 onBack = {
@@ -187,6 +194,7 @@ fun GameScreen(
                                         player = player,
                                         isCurrentTurn = player.color == gameState.currentPlayer.color &&
                                             gameState.turnPhase != TurnPhase.GAME_OVER,
+                                        isTeamUp = gameState.isTeamUp,
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
@@ -208,6 +216,9 @@ fun GameScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         GameTopBar(
+                            category = gameState.category,
+                            aiDifficulty = if (gameState.hasComputerPlayers) gameState.aiDifficulty else null,
+                            isTeamUp = gameState.isTeamUp,
                             autoMoveEnabled = gameState.autoMoveSingleOption,
                             soundEnabled = soundEnabled,
                             onBack = {
@@ -227,26 +238,31 @@ fun GameScreen(
                             rightPlayer = gameState.players.firstOrNull { it.color == PlayerColor.GREEN },
                             currentColor = gameState.currentPlayer.color,
                             isGameOver = gameState.turnPhase == TurnPhase.GAME_OVER,
+                            isTeamUp = gameState.isTeamUp,
                             modifier = Modifier
                                 .widthIn(max = 600.dp)
                                 .fillMaxWidth(),
                         )
 
                         // Center 15x15 Square Board
-                        Box(
+                        BoxWithConstraints(
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxWidth(),
+                                .fillMaxWidth()
+                                .padding(6.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            LudoBoard(
-                                gameState = gameState,
-                                onTokenTap = onTokenTap,
-                                boardEffect = boardEffect,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .shadow(16.dp, RoundedCornerShape(4.dp)),
-                            )
+                            val boardSide = minOf(maxWidth, maxHeight)
+                            BoardFrame(
+                                modifier = Modifier.size(boardSide),
+                            ) {
+                                LudoBoard(
+                                    gameState = gameState,
+                                    onTokenTap = onTokenTap,
+                                    boardEffect = boardEffect,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                         }
 
                         // Bottom corner pods aligned directly below board corners (Blue = BL, Yellow = BR)
@@ -255,6 +271,7 @@ fun GameScreen(
                             rightPlayer = gameState.players.firstOrNull { it.color == PlayerColor.YELLOW },
                             currentColor = gameState.currentPlayer.color,
                             isGameOver = gameState.turnPhase == TurnPhase.GAME_OVER,
+                            isTeamUp = gameState.isTeamUp,
                             modifier = Modifier
                                 .widthIn(max = 600.dp)
                                 .fillMaxWidth(),
@@ -284,6 +301,8 @@ fun GameScreen(
             WinnerDialog(
                 winner = winner,
                 players = gameState.players,
+                category = gameState.category,
+                isTeamUp = gameState.isTeamUp,
                 onPlayAgain = onRestartMatch,
                 onChangePlayers = onReturnToLobby,
             )
@@ -321,6 +340,9 @@ fun GameScreen(
 
 @Composable
 private fun GameTopBar(
+    category: GameCategory,
+    aiDifficulty: AiDifficulty?,
+    isTeamUp: Boolean,
     autoMoveEnabled: Boolean,
     soundEnabled: Boolean,
     onBack: () -> Unit,
@@ -330,6 +352,13 @@ private fun GameTopBar(
     onOpenRules: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val badgeColor = when (category) {
+        GameCategory.CLASSIC -> Color(0xFF1958B8)
+        GameCategory.ONE_KILL_WIN -> Color(0xFFB71C1C)
+        GameCategory.QUICK -> Color(0xFF147D2C)
+        GameCategory.POPULAR -> Color(0xFF6A1B9A)
+        GameCategory.MASK -> Color(0xFF0E8F9C)
+    }
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = ArenaNavyDeep.copy(alpha = 0.72f),
@@ -343,21 +372,76 @@ private fun GameTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            TextButton(
-                onClick = onBack,
-                modifier = Modifier.testTag("game_back_button"),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = stringResource(R.string.back_to_lobby),
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = stringResource(R.string.back_to_lobby),
-                    color = Color.White,
-                )
+                TextButton(
+                    onClick = onBack,
+                    modifier = Modifier.testTag("game_back_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.back_to_lobby),
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.back_to_lobby),
+                        color = Color.White,
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = badgeColor,
+                    border = BorderStroke(1.dp, ArenaGoldBright.copy(alpha = 0.9f)),
+                    modifier = Modifier.testTag("active_game_category_badge"),
+                ) {
+                    Text(
+                        text = category.title,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color.White,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+
+                if (isTeamUp) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xFF0F766E),
+                        border = BorderStroke(1.dp, ArenaGoldBright.copy(alpha = 0.8f)),
+                        modifier = Modifier.testTag("active_game_team_up_badge"),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.team_up_badge),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        )
+                    }
+                } else if (aiDifficulty != null) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xFF1E3A8A),
+                        border = BorderStroke(1.dp, ArenaGoldBright.copy(alpha = 0.7f)),
+                        modifier = Modifier.testTag("active_game_ai_difficulty_badge"),
+                    ) {
+                        Text(
+                            text = aiDifficulty.displayName.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = ArenaGoldBright,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        )
+                    }
+                }
             }
 
             Row(
@@ -424,6 +508,7 @@ private fun CornerPlayersRow(
     rightPlayer: Player?,
     currentColor: PlayerColor,
     isGameOver: Boolean,
+    isTeamUp: Boolean,
     modifier: Modifier = Modifier,
 ) {
     if (leftPlayer == null && rightPlayer == null) return
@@ -435,6 +520,7 @@ private fun CornerPlayersRow(
             ArcadePlayerPod(
                 player = leftPlayer,
                 isCurrentTurn = !isGameOver && leftPlayer.color == currentColor,
+                isTeamUp = isTeamUp,
                 modifier = Modifier.weight(1f),
             )
         } else {
@@ -445,6 +531,7 @@ private fun CornerPlayersRow(
             ArcadePlayerPod(
                 player = rightPlayer,
                 isCurrentTurn = !isGameOver && rightPlayer.color == currentColor,
+                isTeamUp = isTeamUp,
                 modifier = Modifier.weight(1f),
             )
         } else {
@@ -460,6 +547,7 @@ private fun CornerPlayersRow(
 private fun ArcadePlayerPod(
     player: Player,
     isCurrentTurn: Boolean,
+    isTeamUp: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val podScale by animateFloatAsState(
@@ -498,24 +586,18 @@ private fun ArcadePlayerPod(
                 scaleY = podScale
             }
             .shadow(
-                elevation = if (isCurrentTurn) 12.dp else 3.dp,
+                elevation = if (isCurrentTurn) 8.dp else 3.dp,
                 shape = RoundedCornerShape(14.dp),
-                ambientColor = if (isCurrentTurn) ArenaGoldBright else Color.Black,
-                spotColor = if (isCurrentTurn) ArenaGoldBright else Color.Black,
+                ambientColor = Color.Black,
+                spotColor = Color.Black,
+            )
+            .border(
+                width = if (isCurrentTurn) 2.25.dp else 1.dp,
+                color = outerBorder,
+                shape = RoundedCornerShape(14.dp),
             )
             .clip(RoundedCornerShape(14.dp))
             .background(innerGradient)
-            .border(
-                width = 0.75.dp,
-                color = Color.Black,
-                shape = RoundedCornerShape(14.dp),
-            )
-            .padding(0.75.dp)
-            .border(
-                width = if (isCurrentTurn) 1.5.dp else 1.dp,
-                color = outerBorder,
-                shape = RoundedCornerShape(13.dp),
-            )
             .padding(horizontal = 9.dp, vertical = 6.dp),
     ) {
         Row(
@@ -565,7 +647,40 @@ private fun ArcadePlayerPod(
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+
+                if (isTeamUp) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (player.color.teamNumber() == 1) Color(0xFF0F766E) else Color(0xFF7C2D12),
+                        border = BorderStroke(0.75.dp, ArenaGoldBright.copy(alpha = 0.75f)),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.team_short_label, player.color.teamNumber()),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+
+                if (player.isComputer) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xFF1E3A8A),
+                        border = BorderStroke(0.75.dp, ArenaGoldBright.copy(alpha = 0.75f)),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.cpu_label),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = ArenaGoldBright,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
+                    }
+                }
             }
 
             // 4 pawn home-status dots along the right edge with thin black line borders
@@ -603,9 +718,19 @@ private fun DiceControlDock(
 ) {
     val activePlayer = gameState.currentPlayer
     val statusText = when (val banner = gameState.statusBanner) {
-        StatusBanner.TapToRoll -> stringResource(R.string.roll_dice_prompt)
-        StatusBanner.Rolling -> stringResource(R.string.rolling_dice_prompt)
-        is StatusBanner.SelectPawn -> stringResource(R.string.select_token_prompt, banner.validCount)
+        StatusBanner.TapToRoll -> stringResource(
+            if (activePlayer.isComputer) R.string.computer_waiting_prompt else R.string.roll_dice_prompt
+        )
+        StatusBanner.Rolling -> stringResource(
+            if (activePlayer.isComputer) R.string.computer_rolling_prompt else R.string.rolling_dice_prompt
+        )
+        is StatusBanner.SelectPawn -> {
+            if (activePlayer.isComputer) {
+                stringResource(R.string.computer_thinking_prompt)
+            } else {
+                stringResource(R.string.select_token_prompt, banner.validCount)
+            }
+        }
         StatusBanner.NoMovesPassing -> stringResource(R.string.no_moves_prompt)
         StatusBanner.BonusRollSix -> stringResource(R.string.bonus_roll_six)
         StatusBanner.BonusRollCapture -> stringResource(R.string.bonus_roll_capture)
@@ -617,7 +742,17 @@ private fun DiceControlDock(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(10.dp, RoundedCornerShape(20.dp))
+            .shadow(
+                elevation = 6.dp,
+                shape = RoundedCornerShape(20.dp),
+                ambientColor = Color.Black,
+                spotColor = Color.Black,
+            )
+            .border(
+                width = 1.5.dp,
+                color = ArenaGold.copy(alpha = 0.78f),
+                shape = RoundedCornerShape(20.dp),
+            )
             .clip(RoundedCornerShape(20.dp))
             .background(
                 Brush.horizontalGradient(
@@ -626,17 +761,6 @@ private fun DiceControlDock(
                         ArenaCardSurface.copy(alpha = 0.94f),
                     )
                 )
-            )
-            .border(
-                width = 0.75.dp,
-                color = Color.Black,
-                shape = RoundedCornerShape(20.dp),
-            )
-            .padding(0.75.dp)
-            .border(
-                width = 1.dp,
-                color = ArenaGold,
-                shape = RoundedCornerShape(19.dp),
             ),
     ) {
         Row(
@@ -717,10 +841,35 @@ private fun DiceControlDock(
             TactileDiceButton(
                 diceValue = gameState.diceValue,
                 playerColor = activePlayer.color,
-                canRoll = gameState.turnPhase == TurnPhase.WAITING_FOR_ROLL,
+                canRoll = gameState.turnPhase == TurnPhase.WAITING_FOR_ROLL && !activePlayer.isComputer,
                 isRolling = gameState.turnPhase == TurnPhase.ROLLING,
                 onRoll = onRollDice,
             )
         }
+    }
+}
+
+@Composable
+private fun BoardFrame(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .shadow(
+                elevation = 8.dp,
+                shape = RoundedCornerShape(8.dp),
+                ambientColor = Color.Black,
+                spotColor = Color.Black,
+            )
+            .border(
+                width = 3.dp,
+                color = Color.Black,
+                shape = RoundedCornerShape(8.dp),
+            )
+            .padding(3.dp)
+            .clip(RoundedCornerShape(5.dp)),
+    ) {
+        content()
     }
 }

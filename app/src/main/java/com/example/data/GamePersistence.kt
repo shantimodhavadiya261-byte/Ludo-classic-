@@ -5,6 +5,8 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.game.AiDifficulty
+import com.example.game.GameCategory
 import com.example.game.GameState
 import com.example.game.Player
 import com.example.game.PlayerColor
@@ -76,6 +78,10 @@ class GamePersistence(private val context: Context) {
         root.put("consecutiveSixes", state.consecutiveSixes)
         root.put("autoMoveSingleOption", state.autoMoveSingleOption)
         root.put("moveCount", state.moveCount)
+        root.put("category", state.category.name)
+        root.put("oneKillStartPawnsOut", state.oneKillStartPawnsOut)
+        root.put("aiDifficulty", state.aiDifficulty.name)
+        root.put("isTeamUp", state.isTeamUp)
 
         val winnersArray = JSONArray()
         state.winnerOrder.forEach { winnersArray.put(it.name) }
@@ -86,11 +92,13 @@ class GamePersistence(private val context: Context) {
             val pObj = JSONObject()
             pObj.put("color", player.color.name)
             pObj.put("name", player.name)
+            pObj.put("isComputer", player.isComputer)
             val tokensArray = JSONArray()
             player.tokens.forEach { token ->
                 val tObj = JSONObject()
                 tObj.put("id", token.id)
                 tObj.put("progress", token.progress)
+                tObj.put("hasMask", token.hasMask)
                 tokensArray.put(tObj)
             }
             pObj.put("tokens", tokensArray)
@@ -110,6 +118,7 @@ class GamePersistence(private val context: Context) {
             val pObj = playersArray.getJSONObject(i)
             val color = PlayerColor.valueOf(pObj.getString("color"))
             val name = pObj.getString("name")
+            val isComputer = pObj.optBoolean("isComputer", false)
             val tokensArray = pObj.getJSONArray("tokens")
             val tokens = mutableListOf<Token>()
             for (j in 0 until tokensArray.length()) {
@@ -119,10 +128,11 @@ class GamePersistence(private val context: Context) {
                         id = tObj.getInt("id"),
                         color = color,
                         progress = tObj.getInt("progress"),
+                        hasMask = tObj.optBoolean("hasMask", false),
                     )
                 )
             }
-            players.add(Player(color = color, name = name, tokens = tokens))
+            players.add(Player(color = color, name = name, tokens = tokens, isComputer = isComputer))
         }
 
         val currentPlayerIndex = root.getInt("currentPlayerIndex").coerceIn(0, players.lastIndex)
@@ -133,6 +143,14 @@ class GamePersistence(private val context: Context) {
         val consecutiveSixes = root.optInt("consecutiveSixes", 0)
         val autoMove = root.optBoolean("autoMoveSingleOption", false)
         val moveCount = root.optInt("moveCount", 0)
+        val category = runCatching {
+            GameCategory.valueOf(root.optString("category", GameCategory.CLASSIC.name))
+        }.getOrDefault(GameCategory.CLASSIC)
+        val oneKillStartPawnsOut = root.optInt("oneKillStartPawnsOut", 0).coerceIn(0, 2)
+        val aiDifficulty = runCatching {
+            AiDifficulty.valueOf(root.optString("aiDifficulty", AiDifficulty.MEDIUM.name))
+        }.getOrDefault(AiDifficulty.MEDIUM)
+        val isTeamUp = root.optBoolean("isTeamUp", false)
 
         val winnerOrder = mutableListOf<PlayerColor>()
         val winnersArray = root.optJSONArray("winnerOrder")
@@ -146,13 +164,18 @@ class GamePersistence(private val context: Context) {
 
         val banner = when (phase) {
             TurnPhase.SELECTING_TOKEN -> {
-                val valid = com.example.game.LudoEngine.legalTokenIds(players[currentPlayerIndex], diceValue).size
+                val valid = com.example.game.LudoEngine.legalTokenIds(players[currentPlayerIndex], diceValue, category).size
                 StatusBanner.SelectPawn(valid)
             }
             TurnPhase.GAME_OVER -> {
-                val winnerName = winnerOrder.firstOrNull()?.let { c ->
-                    players.firstOrNull { it.color == c }?.name
-                } ?: players[currentPlayerIndex].name
+                val winnerName = if (isTeamUp) {
+                    val winningTeam = winnerOrder.firstOrNull()?.teamNumber() ?: players[currentPlayerIndex].color.teamNumber()
+                    "Team $winningTeam"
+                } else {
+                    winnerOrder.firstOrNull()?.let { c ->
+                        players.firstOrNull { it.color == c }?.name
+                    } ?: players[currentPlayerIndex].name
+                }
                 StatusBanner.Winner(winnerName)
             }
             else -> StatusBanner.TapToRoll
@@ -168,6 +191,10 @@ class GamePersistence(private val context: Context) {
             autoMoveSingleOption = autoMove,
             statusBanner = banner,
             moveCount = moveCount,
+            category = category,
+            oneKillStartPawnsOut = oneKillStartPawnsOut,
+            aiDifficulty = aiDifficulty,
+            isTeamUp = isTeamUp,
         )
     }
 }

@@ -36,6 +36,15 @@ class MainActivity : ComponentActivity() {
                         ScreenDestination.LOBBY -> {
                             LobbyScreen(
                                 uiState = uiState,
+                                onSelectCategory = viewModel::selectCategory,
+                                onSelectOneKillStartPawnsOut = viewModel::selectOneKillStartPawnsOut,
+                                onNextToMatchSetup = viewModel::goToMatchSetup,
+                                onBackToSelectGame = viewModel::backToSelectGame,
+                                onSelectMatchMode = viewModel::selectMatchMode,
+                                onSelectVsComputerHumans = viewModel::selectVsComputerHumans,
+                                onSelectVsComputerBots = viewModel::selectVsComputerBots,
+                                onSelectAiDifficulty = viewModel::selectAiDifficulty,
+                                onToggleSeatComputer = viewModel::toggleSeatComputer,
                                 onSelectPlayerCount = viewModel::selectPlayerCount,
                                 onToggleColorSeat = viewModel::toggleColorSeat,
                                 onUpdatePlayerName = viewModel::updatePlayerName,

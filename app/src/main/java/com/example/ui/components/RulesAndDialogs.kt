@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
+import com.example.game.GameCategory
 import com.example.game.Player
 import com.example.ui.theme.ArenaBlueMid
 import com.example.ui.theme.ArenaCardSurface
@@ -131,14 +132,54 @@ fun RulesBottomSheet(
                 description = stringResource(R.string.rule_5_desc),
             )
 
+            Text(
+                text = stringResource(R.string.rules_categories_title),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            RuleRow(
+                icon = Icons.Rounded.EmojiEvents,
+                title = stringResource(R.string.category_classic_title),
+                description = stringResource(R.string.rule_cat_classic_desc),
+            )
+            RuleRow(
+                icon = Icons.Rounded.Bolt,
+                title = stringResource(R.string.category_one_kill_title),
+                description = stringResource(R.string.rule_cat_one_kill_desc),
+            )
+            RuleRow(
+                icon = Icons.Rounded.Flag,
+                title = stringResource(R.string.category_quick_title),
+                description = stringResource(R.string.rule_cat_quick_desc),
+            )
+            RuleRow(
+                icon = Icons.Rounded.Casino,
+                title = stringResource(R.string.category_popular_title),
+                description = stringResource(R.string.rule_cat_popular_desc),
+            )
+            RuleRow(
+                icon = Icons.Rounded.Shield,
+                title = stringResource(R.string.category_mask_title),
+                description = stringResource(R.string.rule_cat_mask_desc),
+            )
+
             Spacer(modifier = Modifier.height(4.dp))
             Button(
                 onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ArenaGold,
+                    contentColor = Color(0xFF1F1500),
+                ),
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("rules_close_button"),
             ) {
-                Text(text = stringResource(R.string.rules_close))
+                Text(
+                    text = stringResource(R.string.rules_close),
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
     }
@@ -153,6 +194,7 @@ private fun RuleRow(
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, ArenaGold.copy(alpha = 0.35f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -194,6 +236,8 @@ private fun RuleRow(
 fun WinnerDialog(
     winner: Player,
     players: List<Player>,
+    category: GameCategory = GameCategory.CLASSIC,
+    isTeamUp: Boolean = false,
     onPlayAgain: () -> Unit,
     onChangePlayers: () -> Unit,
 ) {
@@ -253,7 +297,7 @@ fun WinnerDialog(
             Surface(
                 shape = RoundedCornerShape(28.dp),
                 color = ArenaNavyDeep.copy(alpha = 0.96f),
-                border = BorderStroke(3.dp, ArenaGoldBright),
+                border = BorderStroke(2.5.dp, ArenaGoldBright),
                 modifier = Modifier
                     .padding(24.dp)
                     .widthIn(max = 420.dp)
@@ -263,7 +307,7 @@ fun WinnerDialog(
                         scaleY = cardScale.value
                         alpha = cardAlpha.value
                     }
-                    .shadow(24.dp, RoundedCornerShape(28.dp), ambientColor = ArenaGoldBright),
+                    .shadow(16.dp, RoundedCornerShape(28.dp)),
             ) {
                 Column(
                     modifier = Modifier
@@ -328,15 +372,27 @@ fun WinnerDialog(
                         }
                     }
 
+                    val winnerHeading = if (isTeamUp) {
+                        stringResource(R.string.winner_title, "Team ${winner.color.teamNumber()}")
+                    } else {
+                        stringResource(R.string.winner_title, winner.name)
+                    }
                     Text(
-                        text = stringResource(R.string.winner_title, winner.name),
+                        text = winnerHeading,
                         style = MaterialTheme.typography.headlineMedium,
                         color = Color.White,
                         textAlign = TextAlign.Center,
                     )
 
+                    val subtitleRes = when {
+                        isTeamUp && category == GameCategory.ONE_KILL_WIN -> R.string.winner_subtitle_team_one_kill
+                        isTeamUp -> R.string.winner_subtitle_team_up
+                        category == GameCategory.ONE_KILL_WIN -> R.string.winner_subtitle_one_kill
+                        category == GameCategory.QUICK -> R.string.winner_subtitle_quick
+                        else -> R.string.winner_subtitle
+                    }
                     Text(
-                        text = stringResource(R.string.winner_subtitle),
+                        text = stringResource(subtitleRes),
                         style = MaterialTheme.typography.bodyMedium,
                         color = ArenaGoldBright,
                         textAlign = TextAlign.Center,
@@ -352,17 +408,18 @@ fun WinnerDialog(
                             color = Color.White.copy(alpha = 0.85f),
                         )
                         sortedStandings.forEachIndexed { idx, p ->
+                            val isWinningRow = if (isTeamUp) p.color.teamNumber() == winner.color.teamNumber() else idx == 0
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(
-                                        if (idx == 0) p.color.primaryColor.copy(alpha = 0.25f)
+                                        if (isWinningRow) p.color.primaryColor.copy(alpha = 0.25f)
                                         else ArenaBlueMid.copy(alpha = 0.45f)
                                     )
                                     .border(
                                         width = 1.dp,
-                                        color = if (idx == 0) ArenaGoldBright else Color.White.copy(alpha = 0.2f),
+                                        color = if (isWinningRow) ArenaGoldBright else Color.White.copy(alpha = 0.2f),
                                         shape = RoundedCornerShape(12.dp),
                                     )
                                     .padding(horizontal = 12.dp, vertical = 9.dp),
@@ -377,7 +434,7 @@ fun WinnerDialog(
                                         text = "#${idx + 1}",
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (idx == 0) ArenaGoldBright else Color.White,
+                                        color = if (isWinningRow) ArenaGoldBright else Color.White,
                                     )
                                     Box(
                                         modifier = Modifier
@@ -391,6 +448,36 @@ fun WinnerDialog(
                                         style = MaterialTheme.typography.bodyLarge,
                                         color = Color.White,
                                     )
+                                    if (isTeamUp) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = if (p.color.teamNumber() == 1) Color(0xFF0F766E) else Color(0xFF7C2D12),
+                                            border = BorderStroke(0.75.dp, ArenaGoldBright.copy(alpha = 0.7f)),
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.team_short_label, p.color.teamNumber()),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                            )
+                                        }
+                                    }
+                                    if (p.isComputer) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = Color(0xFF1E3A8A),
+                                            border = BorderStroke(0.75.dp, ArenaGoldBright.copy(alpha = 0.7f)),
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.cpu_label),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = ArenaGoldBright,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                            )
+                                        }
+                                    }
                                 }
                                 Text(
                                     text = stringResource(R.string.pawns_home_progress, p.finishedCount),
@@ -405,7 +492,7 @@ fun WinnerDialog(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         OutlinedButton(
                             onClick = onChangePlayers,
@@ -418,6 +505,7 @@ fun WinnerDialog(
                             Text(
                                 text = stringResource(R.string.new_setup),
                                 color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
                             )
                         }
                         Button(

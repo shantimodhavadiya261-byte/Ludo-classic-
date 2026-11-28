@@ -5,10 +5,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.SoundManager
 import com.example.data.GamePersistence
+import com.example.game.AiDifficulty
 import com.example.game.BoardEffectEvent
+import com.example.game.GameCategory
 import com.example.game.GameState
+import com.example.game.LudoAi
 import com.example.game.LudoBoardGeometry
 import com.example.game.LudoEngine
+import com.example.game.MatchMode
 import com.example.game.MersenneTwister
 import com.example.game.PlayerColor
 import com.example.game.StatusBanner
@@ -28,14 +32,27 @@ enum class ScreenDestination {
     GAME,
 }
 
+enum class LobbyStep {
+    SELECT_GAME,
+    MATCH_SETUP,
+}
+
 data class LobbySetupState(
-    val playerCount: Int = 4,
-    val activeColors: Set<PlayerColor> = PlayerColor.defaultForCount(4).toSet(),
+    val step: LobbyStep = LobbyStep.SELECT_GAME,
+    val selectedCategory: GameCategory = GameCategory.CLASSIC,
+    val oneKillStartPawnsOut: Int = 0,
+    val matchMode: MatchMode = MatchMode.COMPUTER,
+    val aiDifficulty: AiDifficulty = AiDifficulty.MEDIUM,
+    val vsComputerHumanCount: Int = 1,
+    val vsComputerBotCount: Int = 1,
+    val playerCount: Int = 2,
+    val activeColors: Set<PlayerColor> = setOf(PlayerColor.BLUE, PlayerColor.GREEN),
+    val computerColors: Set<PlayerColor> = setOf(PlayerColor.GREEN),
     val playerNames: Map<PlayerColor, String> = mapOf(
+        PlayerColor.BLUE to "You",
         PlayerColor.RED to "Red",
-        PlayerColor.GREEN to "Green",
+        PlayerColor.GREEN to "Computer",
         PlayerColor.YELLOW to "Yellow",
-        PlayerColor.BLUE to "Blue",
     ),
 )
 
@@ -83,15 +100,205 @@ class LudoViewModel(application: Application) : AndroidViewModel(application) {
         soundManager.release()
     }
 
+    fun selectCategory(category: GameCategory) {
+        soundManager.playClick()
+        _uiState.update { state ->
+            state.copy(lobby = state.lobby.copy(selectedCategory = category))
+        }
+    }
+
+    fun selectOneKillStartPawnsOut(count: Int) {
+        soundManager.playClick()
+        val clamped = count.coerceIn(0, 2)
+        _uiState.update { state ->
+            state.copy(lobby = state.lobby.copy(oneKillStartPawnsOut = clamped))
+        }
+    }
+
+    fun goToMatchSetup() {
+        soundManager.playClick()
+        _uiState.update { state ->
+            state.copy(lobby = state.lobby.copy(step = LobbyStep.MATCH_SETUP))
+        }
+    }
+
+    fun backToSelectGame() {
+        soundManager.playClick()
+        _uiState.update { state ->
+            state.copy(lobby = state.lobby.copy(step = LobbyStep.SELECT_GAME))
+        }
+    }
+
+    fun selectMatchMode(mode: MatchMode) {
+        soundManager.playClick()
+        _uiState.update { state ->
+            val currentLobby = state.lobby
+            val updatedLobby = when (mode) {
+                MatchMode.FRIENDS -> {
+                    val count = currentLobby.playerCount.coerceIn(2, 4)
+                    val colors = PlayerColor.defaultForCount(count).toSet()
+                    currentLobby.copy(
+                        matchMode = mode,
+                        playerCount = count,
+                        activeColors = colors,
+                        computerColors = emptySet(),
+                        playerNames = defaultNamesForMode(mode, colors, emptySet()),
+                    )
+                }
+                MatchMode.TEAM_UP -> {
+                    val colors = PlayerColor.entries.toSet()
+                    val computers = setOf(PlayerColor.RED, PlayerColor.GREEN, PlayerColor.YELLOW)
+                    currentLobby.copy(
+                        matchMode = mode,
+                        playerCount = 4,
+                        activeColors = colors,
+                        computerColors = computers,
+                        playerNames = defaultNamesForMode(mode, colors, computers),
+                    )
+                }
+                MatchMode.COMPUTER -> {
+                    val humans = currentLobby.vsComputerHumanCount.coerceIn(1, 3)
+                    val bots = currentLobby.vsComputerBotCount.coerceIn(1, 4 - humans)
+                    buildComputerSetup(currentLobby, humans, bots)
+                }
+                MatchMode.PASS_AND_PLAY -> {
+                    val count = currentLobby.playerCount.coerceIn(2, 4)
+                    val colors = PlayerColor.defaultForCount(count).toSet()
+                    currentLobby.copy(
+                        matchMode = mode,
+                        playerCount = count,
+                        activeColors = colors,
+                        computerColors = emptySet(),
+                        playerNames = defaultNamesForMode(mode, colors, emptySet()),
+                    )
+                }
+            }
+            state.copy(lobby = updatedLobby)
+        }
+    }
+
+    fun selectVsComputerHumans(humans: Int) {
+        soundManager.playClick()
+        val clampedHumans = humans.coerceIn(1, 3)
+        _uiState.update { state ->
+            val currentLobby = state.lobby
+            val adjustedBots = currentLobby.vsComputerBotCount.coerceIn(1, 4 - clampedHumans)
+            state.copy(
+                lobby = buildComputerSetup(currentLobby, clampedHumans, adjustedBots)
+            )
+        }
+    }
+
+    fun selectVsComputerBots(bots: Int) {
+        soundManager.playClick()
+        val clampedBots = bots.coerceIn(1, 3)
+        _uiState.update { state ->
+            val currentLobby = state.lobby
+            val adjustedHumans = currentLobby.vsComputerHumanCount.coerceIn(1, 4 - clampedBots)
+            state.copy(
+                lobby = buildComputerSetup(currentLobby, adjustedHumans, clampedBots)
+            )
+        }
+    }
+
+    private fun buildComputerSetup(
+        lobby: LobbySetupState,
+        humans: Int,
+        bots: Int,
+    ): LobbySetupState {
+        val total = (humans + bots).coerceIn(2, 4)
+        val orderedActive = PlayerColor.defaultForCount(total)
+        val activeSet = orderedActive.toSet()
+        val computerSet = orderedActive.drop(humans).take(bots).toSet()
+        return lobby.copy(
+            matchMode = MatchMode.COMPUTER,
+            vsComputerHumanCount = humans,
+            vsComputerBotCount = bots,
+            playerCount = total,
+            activeColors = activeSet,
+            computerColors = computerSet,
+            playerNames = defaultNamesForMode(MatchMode.COMPUTER, activeSet, computerSet),
+        )
+    }
+
+    fun selectAiDifficulty(difficulty: AiDifficulty) {
+        soundManager.playClick()
+        _uiState.update { state ->
+            state.copy(lobby = state.lobby.copy(aiDifficulty = difficulty))
+        }
+    }
+
+    fun toggleSeatComputer(color: PlayerColor) {
+        soundManager.playClick()
+        _uiState.update { state ->
+            val active = state.lobby.activeColors
+            if (color !in active) return@update state
+            val nextComputers = state.lobby.computerColors.toMutableSet()
+            if (color in nextComputers) {
+                if (state.lobby.matchMode == MatchMode.COMPUTER && nextComputers.size <= 1) {
+                    return@update state
+                }
+                nextComputers.remove(color)
+            } else {
+                // Keep at least 1 human player in active seats
+                val remainingHumans = active.count { it !in nextComputers && it != color }
+                if (remainingHumans >= 1) {
+                    nextComputers.add(color)
+                }
+            }
+            val humanCount = active.count { it !in nextComputers }.coerceIn(1, 3)
+            val botCount = nextComputers.size.coerceIn(1, 3)
+            state.copy(
+                lobby = state.lobby.copy(
+                    computerColors = nextComputers,
+                    vsComputerHumanCount = if (state.lobby.matchMode == MatchMode.COMPUTER) humanCount else state.lobby.vsComputerHumanCount,
+                    vsComputerBotCount = if (state.lobby.matchMode == MatchMode.COMPUTER) botCount else state.lobby.vsComputerBotCount,
+                    playerNames = defaultNamesForMode(state.lobby.matchMode, active, nextComputers),
+                )
+            )
+        }
+    }
+
+    private fun defaultNamesForMode(
+        mode: MatchMode,
+        active: Set<PlayerColor>,
+        computers: Set<PlayerColor>,
+    ): Map<PlayerColor, String> {
+        val humans = PlayerColor.entries.filter { it in active && it !in computers }
+        val cpus = PlayerColor.entries.filter { it in active && it in computers }
+        return PlayerColor.entries.associateWith { color ->
+            when {
+                color in cpus -> when {
+                    mode == MatchMode.TEAM_UP && color == PlayerColor.GREEN -> "Ally CPU"
+                    cpus.size == 1 -> "Computer"
+                    else -> "CPU ${color.displayName}"
+                }
+                color in humans -> when {
+                    mode == MatchMode.FRIENDS -> "Friend ${humans.indexOf(color) + 1}"
+                    mode == MatchMode.TEAM_UP -> if (humans.size == 1) "You" else "Player ${humans.indexOf(color) + 1}"
+                    computers.isEmpty() -> color.displayName
+                    humans.size == 1 -> "You"
+                    else -> "Human ${humans.indexOf(color) + 1}"
+                }
+                else -> color.displayName
+            }
+        }
+    }
+
     fun selectPlayerCount(count: Int) {
         soundManager.playClick()
         val clamped = count.coerceIn(2, 4)
         val defaults = PlayerColor.defaultForCount(clamped).toSet()
         _uiState.update { state ->
+            val currentMode = if (state.lobby.matchMode == MatchMode.FRIENDS) MatchMode.FRIENDS else MatchMode.PASS_AND_PLAY
+            val nextComputers = state.lobby.computerColors.intersect(defaults)
             state.copy(
                 lobby = state.lobby.copy(
+                    matchMode = currentMode,
                     playerCount = clamped,
                     activeColors = defaults,
+                    computerColors = nextComputers,
+                    playerNames = defaultNamesForMode(currentMode, defaults, nextComputers),
                 )
             )
         }
@@ -100,6 +307,7 @@ class LudoViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleColorSeat(color: PlayerColor) {
         soundManager.playClick()
         _uiState.update { state ->
+            if (state.lobby.matchMode == MatchMode.TEAM_UP) return@update state
             val current = state.lobby.activeColors.toMutableSet()
             val targetCount = state.lobby.playerCount
             if (color in current) {
@@ -110,7 +318,6 @@ class LudoViewModel(application: Application) : AndroidViewModel(application) {
                 if (current.size < targetCount) {
                     current.add(color)
                 } else {
-                    // Swap out the last color that isn't the newly selected one to keep count exact
                     val toRemove = PlayerColor.entries.lastOrNull { it in current && it != color }
                     if (toRemove != null) {
                         current.remove(toRemove)
@@ -118,10 +325,15 @@ class LudoViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
+            val nextComputers = state.lobby.computerColors.intersect(current).toMutableSet()
+            if (current.none { it !in nextComputers } && nextComputers.isNotEmpty()) {
+                nextComputers.remove(current.first())
+            }
             state.copy(
                 lobby = state.lobby.copy(
                     playerCount = current.size.coerceIn(2, 4),
                     activeColors = current,
+                    computerColors = nextComputers,
                 )
             )
         }
@@ -144,13 +356,20 @@ class LudoViewModel(application: Application) : AndroidViewModel(application) {
         val selectedPlayers = orderedColors.map { color ->
             color to (state.lobby.playerNames[color]?.trim().orEmpty().ifEmpty { color.displayName })
         }
+        val activeComputers = state.lobby.computerColors.intersect(state.lobby.activeColors)
         val newGame = LudoEngine.createNewGame(
             selectedPlayers = selectedPlayers,
             autoMoveSingleOption = state.autoMoveSingleOption,
+            category = state.lobby.selectedCategory,
+            oneKillStartPawnsOut = state.lobby.oneKillStartPawnsOut,
+            computerColors = activeComputers,
+            aiDifficulty = state.lobby.aiDifficulty,
+            isTeamUp = state.lobby.matchMode.isTeamUp,
         )
         _uiState.update {
             it.copy(
                 destination = ScreenDestination.GAME,
+                lobby = it.lobby.copy(step = LobbyStep.SELECT_GAME),
                 activeGame = newGame,
                 savedGame = newGame,
                 lastCapturedNotification = null,
@@ -159,6 +378,7 @@ class LudoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             persistence.saveGame(newGame)
         }
+        maybeScheduleComputerTurn()
     }
 
     fun resumeSavedGame() {
@@ -172,6 +392,7 @@ class LudoViewModel(application: Application) : AndroidViewModel(application) {
                 lastCapturedNotification = null,
             )
         }
+        maybeScheduleComputerTurn()
     }
 
     fun restartCurrentGame() {
@@ -179,9 +400,15 @@ class LudoViewModel(application: Application) : AndroidViewModel(application) {
         turnActionJob?.cancel()
         val current = _uiState.value.activeGame ?: return
         val selectedPlayers = current.players.map { it.color to it.name }
+        val activeComputers = current.players.filter { it.isComputer }.map { it.color }.toSet()
         val freshGame = LudoEngine.createNewGame(
             selectedPlayers = selectedPlayers,
             autoMoveSingleOption = _uiState.value.autoMoveSingleOption,
+            category = current.category,
+            oneKillStartPawnsOut = current.oneKillStartPawnsOut,
+            computerColors = activeComputers,
+            aiDifficulty = current.aiDifficulty,
+            isTeamUp = current.isTeamUp,
         )
         _uiState.update {
             it.copy(
@@ -193,6 +420,7 @@ class LudoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             persistence.saveGame(freshGame)
         }
+        maybeScheduleComputerTurn()
     }
 
     fun returnToLobby() {
@@ -209,6 +437,7 @@ class LudoViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 destination = ScreenDestination.LOBBY,
+                lobby = it.lobby.copy(step = LobbyStep.SELECT_GAME),
                 savedGame = if (stableGame?.turnPhase == TurnPhase.GAME_OVER) null else stableGame,
             )
         }
@@ -254,100 +483,156 @@ class LudoViewModel(application: Application) : AndroidViewModel(application) {
     fun rollDice() {
         val currentGame = _uiState.value.activeGame ?: return
         if (currentGame.turnPhase != TurnPhase.WAITING_FOR_ROLL) return
+        if (currentGame.currentPlayer.isComputer) return
 
-        soundManager.playDiceRoll()
         turnActionJob?.cancel()
         turnActionJob = viewModelScope.launch {
-            // Brief rolling animation cycles intermediate faces
-            _uiState.update { state ->
-                state.copy(
-                    activeGame = currentGame.copy(
-                        turnPhase = TurnPhase.ROLLING,
-                        statusBanner = StatusBanner.Rolling,
-                    ),
-                    lastCapturedNotification = null,
-                )
-            }
+            runRollSequenceAndContinueComputerTurns()
+        }
+    }
 
-            repeat(5) {
-                delay(65L)
-                val previewFace = prng.rollDice()
-                _uiState.update { state ->
-                    val g = state.activeGame ?: return@update state
-                    state.copy(activeGame = g.copy(diceValue = previewFace))
-                }
-            }
+    private fun maybeScheduleComputerTurn() {
+        val game = _uiState.value.activeGame ?: return
+        if (game.turnPhase == TurnPhase.GAME_OVER) return
+        if (!game.currentPlayer.isComputer) return
 
-            val finalRoll = prng.rollDice()
-            val afterRollBase = _uiState.value.activeGame ?: return@launch
-            val newSixStreak = if (finalRoll == 6) afterRollBase.consecutiveSixes + 1 else 0
-
-            // Standard rule: 3 consecutive 6s forfeits the turn
-            if (newSixStreak >= 3) {
-                _uiState.update { state ->
-                    state.copy(
-                        activeGame = afterRollBase.copy(
-                            diceValue = finalRoll,
-                            consecutiveSixes = 0,
-                            statusBanner = StatusBanner.ThreeSixesPenalty,
-                        )
-                    )
-                }
-                delay(900L)
+        turnActionJob?.cancel()
+        turnActionJob = viewModelScope.launch {
+            if (game.turnPhase == TurnPhase.SELECTING_TOKEN) {
+                delay(aiThinkDelayMs(game.aiDifficulty))
                 val latest = _uiState.value.activeGame ?: return@launch
-                val nextIdx = LudoEngine.nextActivePlayerIndex(latest.players, latest.currentPlayerIndex)
-                val passed = latest.copy(
-                    currentPlayerIndex = nextIdx,
-                    turnPhase = TurnPhase.WAITING_FOR_ROLL,
-                    consecutiveSixes = 0,
-                    statusBanner = StatusBanner.TapToRoll,
-                )
-                updateAndPersist(passed)
-                return@launch
-            }
-
-            val legalIds = LudoEngine.legalTokenIds(afterRollBase.currentPlayer, finalRoll)
-            if (legalIds.isEmpty()) {
-                _uiState.update { state ->
-                    state.copy(
-                        activeGame = afterRollBase.copy(
-                            diceValue = finalRoll,
-                            consecutiveSixes = newSixStreak,
-                            statusBanner = StatusBanner.NoMovesPassing,
-                        )
-                    )
+                if (latest.turnPhase == TurnPhase.SELECTING_TOKEN && latest.currentPlayer.isComputer) {
+                    val chosen = LudoAi.chooseTokenId(latest, latest.aiDifficulty)
+                    animateAndResolveMove(chosen)
                 }
-                delay(750L)
-                val latest = _uiState.value.activeGame ?: return@launch
-                val nextIdx = LudoEngine.nextActivePlayerIndex(latest.players, latest.currentPlayerIndex)
-                val passed = latest.copy(
-                    currentPlayerIndex = nextIdx,
-                    turnPhase = TurnPhase.WAITING_FOR_ROLL,
-                    consecutiveSixes = 0,
-                    statusBanner = StatusBanner.TapToRoll,
-                )
-                updateAndPersist(passed)
-                return@launch
             }
+            continueComputerTurnsLoop()
+        }
+    }
 
-            val selectingState = afterRollBase.copy(
-                diceValue = finalRoll,
-                turnPhase = TurnPhase.SELECTING_TOKEN,
-                consecutiveSixes = newSixStreak,
-                statusBanner = StatusBanner.SelectPawn(legalIds.size),
+    private suspend fun continueComputerTurnsLoop() {
+        while (true) {
+            val game = _uiState.value.activeGame ?: break
+            if (game.turnPhase != TurnPhase.WAITING_FOR_ROLL) break
+            if (!game.currentPlayer.isComputer) break
+            delay(560L)
+            runSingleRollAndResolveIfAi()
+        }
+    }
+
+    private suspend fun runRollSequenceAndContinueComputerTurns() {
+        runSingleRollAndResolveIfAi()
+        continueComputerTurnsLoop()
+    }
+
+    private suspend fun runSingleRollAndResolveIfAi() {
+        val currentGame = _uiState.value.activeGame ?: return
+        if (currentGame.turnPhase != TurnPhase.WAITING_FOR_ROLL) return
+
+        soundManager.playDiceRoll()
+        // Brief rolling animation cycles intermediate faces
+        _uiState.update { state ->
+            state.copy(
+                activeGame = currentGame.copy(
+                    turnPhase = TurnPhase.ROLLING,
+                    statusBanner = StatusBanner.Rolling,
+                ),
+                lastCapturedNotification = null,
             )
-            updateAndPersist(selectingState)
+        }
 
-            if (selectingState.autoMoveSingleOption && LudoEngine.hasSingleEffectiveChoice(selectingState)) {
-                delay(260L)
-                animateAndResolveMove(legalIds.first())
+        repeat(5) {
+            delay(65L)
+            val previewFace = prng.rollDice()
+            _uiState.update { state ->
+                val g = state.activeGame ?: return@update state
+                state.copy(activeGame = g.copy(diceValue = previewFace))
             }
         }
+
+        val finalRoll = prng.rollDice()
+        val afterRollBase = _uiState.value.activeGame ?: return
+        val newSixStreak = if (finalRoll == 6) afterRollBase.consecutiveSixes + 1 else 0
+
+        // Standard rule: 3 consecutive 6s forfeits the turn
+        if (newSixStreak >= 3) {
+            _uiState.update { state ->
+                state.copy(
+                    activeGame = afterRollBase.copy(
+                        diceValue = finalRoll,
+                        consecutiveSixes = 0,
+                        statusBanner = StatusBanner.ThreeSixesPenalty,
+                    )
+                )
+            }
+            delay(900L)
+            val latest = _uiState.value.activeGame ?: return
+            val nextIdx = LudoEngine.nextActivePlayerIndex(latest.players, latest.currentPlayerIndex, latest.category)
+            val passed = latest.copy(
+                currentPlayerIndex = nextIdx,
+                turnPhase = TurnPhase.WAITING_FOR_ROLL,
+                consecutiveSixes = 0,
+                statusBanner = StatusBanner.TapToRoll,
+            )
+            updateAndPersist(passed)
+            return
+        }
+
+        val legalIds = LudoEngine.legalTokenIds(afterRollBase.currentPlayer, finalRoll, afterRollBase.category)
+        if (legalIds.isEmpty()) {
+            _uiState.update { state ->
+                state.copy(
+                    activeGame = afterRollBase.copy(
+                        diceValue = finalRoll,
+                        consecutiveSixes = newSixStreak,
+                        statusBanner = StatusBanner.NoMovesPassing,
+                    )
+                )
+            }
+            delay(750L)
+            val latest = _uiState.value.activeGame ?: return
+            val nextIdx = LudoEngine.nextActivePlayerIndex(latest.players, latest.currentPlayerIndex, latest.category)
+            val passed = latest.copy(
+                currentPlayerIndex = nextIdx,
+                turnPhase = TurnPhase.WAITING_FOR_ROLL,
+                consecutiveSixes = 0,
+                statusBanner = StatusBanner.TapToRoll,
+            )
+            updateAndPersist(passed)
+            return
+        }
+
+        val selectingState = afterRollBase.copy(
+            diceValue = finalRoll,
+            turnPhase = TurnPhase.SELECTING_TOKEN,
+            consecutiveSixes = newSixStreak,
+            statusBanner = StatusBanner.SelectPawn(legalIds.size),
+        )
+        updateAndPersist(selectingState)
+
+        if (selectingState.currentPlayer.isComputer) {
+            delay(aiThinkDelayMs(selectingState.aiDifficulty))
+            val latest = _uiState.value.activeGame ?: return
+            if (latest.turnPhase == TurnPhase.SELECTING_TOKEN && latest.currentPlayer.isComputer) {
+                val chosenTokenId = LudoAi.chooseTokenId(latest, latest.aiDifficulty)
+                animateAndResolveMove(chosenTokenId)
+            }
+        } else if (selectingState.autoMoveSingleOption && LudoEngine.hasSingleEffectiveChoice(selectingState)) {
+            delay(260L)
+            animateAndResolveMove(legalIds.first())
+        }
+    }
+
+    private fun aiThinkDelayMs(difficulty: AiDifficulty): Long = when (difficulty) {
+        AiDifficulty.EASY -> 480L
+        AiDifficulty.MEDIUM -> 580L
+        AiDifficulty.HARD -> 680L
     }
 
     fun onTokenTapped(tokenId: Int) {
         val currentGame = _uiState.value.activeGame ?: return
         if (currentGame.turnPhase != TurnPhase.SELECTING_TOKEN) return
+        if (currentGame.currentPlayer.isComputer) return
         val legalIds = LudoEngine.legalTokenIds(currentGame)
         if (tokenId !in legalIds) return
 
@@ -355,6 +640,7 @@ class LudoViewModel(application: Application) : AndroidViewModel(application) {
         turnActionJob?.cancel()
         turnActionJob = viewModelScope.launch {
             animateAndResolveMove(tokenId)
+            continueComputerTurnsLoop()
         }
     }
 
@@ -362,13 +648,13 @@ class LudoViewModel(application: Application) : AndroidViewModel(application) {
         val startState = _uiState.value.activeGame ?: return
         val mover = startState.currentPlayer
         val token = mover.tokens.firstOrNull { it.id == tokenId } ?: return
-        if (!LudoEngine.canTokenMove(token, startState.diceValue)) return
+        if (!LudoEngine.canTokenMove(token, startState.diceValue, startState.category)) return
 
         _uiState.update { state ->
             state.copy(activeGame = startState.copy(turnPhase = TurnPhase.ANIMATING_MOVE))
         }
 
-        val targetProgress = LudoEngine.targetProgressForMove(token, startState.diceValue)
+        val targetProgress = LudoEngine.targetProgressForMove(token, startState.diceValue, startState.category)
         if (token.isInYard) {
             soundManager.playPawnHop(0)
             // Update progress to start cell (0) immediately so LudoBoard glides the pawn out of the yard
@@ -420,6 +706,16 @@ class LudoViewModel(application: Application) : AndroidViewModel(application) {
                     victimColors = outcome.capturedColors,
                 )
             }
+            outcome.maskCrackedColors.isNotEmpty() -> {
+                soundManager.playCapture()
+                BoardEffectEvent.CaptureBurst(
+                    id = System.nanoTime(),
+                    gridRow = landingRow,
+                    gridCol = landingCol,
+                    attackerColor = mover.color,
+                    victimColors = outcome.maskCrackedColors,
+                )
+            }
             outcome.reachedHome -> {
                 soundManager.playHomeChime()
                 BoardEffectEvent.HomeScoreBurst(
@@ -432,11 +728,16 @@ class LudoViewModel(application: Application) : AndroidViewModel(application) {
             else -> null
         }
 
-        val captureNote = if (outcome.capturedColors.isNotEmpty()) {
-            val names = outcome.capturedColors.joinToString(", ") { it.displayName }
-            "Knocked $names back to yard!"
-        } else {
-            null
+        val captureNote = when {
+            outcome.capturedColors.isNotEmpty() -> {
+                val names = outcome.capturedColors.joinToString(", ") { it.displayName }
+                "Knocked $names back to yard!"
+            }
+            outcome.maskCrackedColors.isNotEmpty() -> {
+                val names = outcome.maskCrackedColors.joinToString(", ") { it.displayName }
+                "Cracked $names\u2019s protective mask!"
+            }
+            else -> null
         }
         _uiState.update { state ->
             state.copy(
