@@ -1,0 +1,6 @@
+{
+  "name": "Ludo Classic",
+  "description": "Offline-ready classic Ludo (Mensch ärgere Dich nicht) board game for 2 to 4 local players with fair Mersenne Twister dice rolls and automatic match persistence.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

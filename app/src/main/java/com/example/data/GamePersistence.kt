@@ -1,0 +1,173 @@
+package com.example.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.game.GameState
+import com.example.game.Player
+import com.example.game.PlayerColor
+import com.example.game.StatusBanner
+import com.example.game.Token
+import com.example.game.TurnPhase
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
+
+private val Context.ludoDataStore by preferencesDataStore(name = "ludo_game_store")
+
+class GamePersistence(private val context: Context) {
+
+    private val keySavedGameJson = stringPreferencesKey("saved_game_json")
+    private val keyAutoMoveSingle = booleanPreferencesKey("auto_move_single")
+    private val keySoundEnabled = booleanPreferencesKey("sound_enabled")
+
+    val savedGameFlow: Flow<GameState?> = context.ludoDataStore.data.map { prefs ->
+        val raw = prefs[keySavedGameJson] ?: return@map null
+        runCatching { decodeGameState(raw) }.getOrNull()
+    }
+
+    val autoMoveFlow: Flow<Boolean> = context.ludoDataStore.data.map { prefs ->
+        prefs[keyAutoMoveSingle] ?: false
+    }
+
+    val soundEnabledFlow: Flow<Boolean> = context.ludoDataStore.data.map { prefs ->
+        prefs[keySoundEnabled] ?: true
+    }
+
+    suspend fun saveGame(state: GameState) {
+        val stablePhase = when (state.turnPhase) {
+            TurnPhase.ROLLING, TurnPhase.ANIMATING_MOVE -> TurnPhase.WAITING_FOR_ROLL
+            else -> state.turnPhase
+        }
+        val safeState = state.copy(turnPhase = stablePhase)
+        val json = encodeGameState(safeState)
+        context.ludoDataStore.edit { prefs ->
+            prefs[keySavedGameJson] = json
+            prefs[keyAutoMoveSingle] = state.autoMoveSingleOption
+        }
+    }
+
+    suspend fun setAutoMove(enabled: Boolean) {
+        context.ludoDataStore.edit { prefs ->
+            prefs[keyAutoMoveSingle] = enabled
+        }
+    }
+
+    suspend fun setSoundEnabled(enabled: Boolean) {
+        context.ludoDataStore.edit { prefs ->
+            prefs[keySoundEnabled] = enabled
+        }
+    }
+
+    suspend fun clearSavedGame() {
+        context.ludoDataStore.edit { prefs ->
+            prefs.remove(keySavedGameJson)
+        }
+    }
+
+    internal fun encodeGameState(state: GameState): String {
+        val root = JSONObject()
+        root.put("currentPlayerIndex", state.currentPlayerIndex)
+        root.put("diceValue", state.diceValue)
+        root.put("turnPhase", state.turnPhase.name)
+        root.put("consecutiveSixes", state.consecutiveSixes)
+        root.put("autoMoveSingleOption", state.autoMoveSingleOption)
+        root.put("moveCount", state.moveCount)
+
+        val winnersArray = JSONArray()
+        state.winnerOrder.forEach { winnersArray.put(it.name) }
+        root.put("winnerOrder", winnersArray)
+
+        val playersArray = JSONArray()
+        state.players.forEach { player ->
+            val pObj = JSONObject()
+            pObj.put("color", player.color.name)
+            pObj.put("name", player.name)
+            val tokensArray = JSONArray()
+            player.tokens.forEach { token ->
+                val tObj = JSONObject()
+                tObj.put("id", token.id)
+                tObj.put("progress", token.progress)
+                tokensArray.put(tObj)
+            }
+            pObj.put("tokens", tokensArray)
+            playersArray.put(pObj)
+        }
+        root.put("players", playersArray)
+        return root.toString()
+    }
+
+    internal fun decodeGameState(raw: String): GameState? {
+        val root = JSONObject(raw)
+        val playersArray = root.getJSONArray("players")
+        if (playersArray.length() < 2) return null
+
+        val players = mutableListOf<Player>()
+        for (i in 0 until playersArray.length()) {
+            val pObj = playersArray.getJSONObject(i)
+            val color = PlayerColor.valueOf(pObj.getString("color"))
+            val name = pObj.getString("name")
+            val tokensArray = pObj.getJSONArray("tokens")
+            val tokens = mutableListOf<Token>()
+            for (j in 0 until tokensArray.length()) {
+                val tObj = tokensArray.getJSONObject(j)
+                tokens.add(
+                    Token(
+                        id = tObj.getInt("id"),
+                        color = color,
+                        progress = tObj.getInt("progress"),
+                    )
+                )
+            }
+            players.add(Player(color = color, name = name, tokens = tokens))
+        }
+
+        val currentPlayerIndex = root.getInt("currentPlayerIndex").coerceIn(0, players.lastIndex)
+        val diceValue = root.getInt("diceValue").coerceIn(1, 6)
+        val phase = runCatching {
+            TurnPhase.valueOf(root.getString("turnPhase"))
+        }.getOrDefault(TurnPhase.WAITING_FOR_ROLL)
+        val consecutiveSixes = root.optInt("consecutiveSixes", 0)
+        val autoMove = root.optBoolean("autoMoveSingleOption", false)
+        val moveCount = root.optInt("moveCount", 0)
+
+        val winnerOrder = mutableListOf<PlayerColor>()
+        val winnersArray = root.optJSONArray("winnerOrder")
+        if (winnersArray != null) {
+            for (i in 0 until winnersArray.length()) {
+                runCatching { PlayerColor.valueOf(winnersArray.getString(i)) }
+                    .getOrNull()
+                    ?.let { winnerOrder.add(it) }
+            }
+        }
+
+        val banner = when (phase) {
+            TurnPhase.SELECTING_TOKEN -> {
+                val valid = com.example.game.LudoEngine.legalTokenIds(players[currentPlayerIndex], diceValue).size
+                StatusBanner.SelectPawn(valid)
+            }
+            TurnPhase.GAME_OVER -> {
+                val winnerName = winnerOrder.firstOrNull()?.let { c ->
+                    players.firstOrNull { it.color == c }?.name
+                } ?: players[currentPlayerIndex].name
+                StatusBanner.Winner(winnerName)
+            }
+            else -> StatusBanner.TapToRoll
+        }
+
+        return GameState(
+            players = players,
+            currentPlayerIndex = currentPlayerIndex,
+            diceValue = diceValue,
+            turnPhase = phase,
+            consecutiveSixes = consecutiveSixes,
+            winnerOrder = winnerOrder,
+            autoMoveSingleOption = autoMove,
+            statusBanner = banner,
+            moveCount = moveCount,
+        )
+    }
+}
