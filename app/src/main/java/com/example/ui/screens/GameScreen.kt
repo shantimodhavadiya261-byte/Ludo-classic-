@@ -15,6 +15,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -42,12 +44,10 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,14 +58,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.game.AiDifficulty
 import com.example.game.BoardEffectEvent
@@ -81,12 +86,8 @@ import com.example.ui.components.LudoBoard
 import com.example.ui.components.TactileDiceButton
 import com.example.ui.components.VictoryConfettiOverlay
 import com.example.ui.components.WinnerDialog
-import com.example.ui.theme.ArenaBlueMid
-import com.example.ui.theme.ArenaBlueTile
-import com.example.ui.theme.ArenaCardSurface
-import com.example.ui.theme.ArenaGold
+import com.example.ui.components.metallicGoldBevelBorder
 import com.example.ui.theme.ArenaGoldBright
-import com.example.ui.theme.ArenaNavyDeep
 import kotlinx.coroutines.delay
 
 @Composable
@@ -353,92 +354,149 @@ private fun GameTopBar(
     modifier: Modifier = Modifier,
 ) {
     val badgeColor = when (category) {
-        GameCategory.CLASSIC -> Color(0xFF1958B8)
-        GameCategory.ONE_KILL_WIN -> Color(0xFFB71C1C)
-        GameCategory.QUICK -> Color(0xFF147D2C)
-        GameCategory.POPULAR -> Color(0xFF6A1B9A)
-        GameCategory.MASK -> Color(0xFF0E8F9C)
+        GameCategory.CLASSIC -> Color(0xFF1565E8)
+        GameCategory.ONE_KILL_WIN -> Color(0xFFC61A1E)
+        GameCategory.QUICK -> Color(0xFF188C2F)
+        GameCategory.POPULAR -> Color(0xFF7B1FA2)
+        GameCategory.MASK -> Color(0xFF0E93A1)
     }
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = ArenaNavyDeep.copy(alpha = 0.72f),
-        border = BorderStroke(1.dp, ArenaBlueTile.copy(alpha = 0.55f)),
-        modifier = modifier.fillMaxWidth(),
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = 6.dp,
+                shape = RoundedCornerShape(50),
+                ambientColor = Color.Black,
+                spotColor = Color.Black,
+            )
+            .metallicGoldBevelBorder(cornerRadius = 50.dp, borderWidth = 2.5.dp)
+            .clip(RoundedCornerShape(50))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF1142A8),
+                        Color(0xFF061E58),
+                        Color(0xFF031036),
+                    )
+                )
+            ),
     ) {
+        // Subtle top glass reflection
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(16.dp)
+                .align(Alignment.TopCenter)
+                .padding(horizontal = 14.dp, vertical = 2.dp)
+                .clip(RoundedCornerShape(50))
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.22f),
+                            Color.Transparent,
+                        )
+                    )
+                )
+        )
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 2.dp),
+                .padding(horizontal = 8.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.weight(1f),
             ) {
-                TextButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("game_back_button"),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable(role = Role.Button, onClick = onBack)
+                        .padding(horizontal = 6.dp, vertical = 10.dp)
+                        .testTag("game_back_button"),
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = stringResource(R.string.back_to_lobby),
                         tint = Color.White,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
                     Text(
                         text = stringResource(R.string.back_to_lobby),
                         color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        maxLines = 1,
                     )
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = badgeColor,
-                    border = BorderStroke(1.dp, ArenaGoldBright.copy(alpha = 0.9f)),
-                    modifier = Modifier.testTag("active_game_category_badge"),
+                TopBarVerticalDivider()
+
+                Box(
+                    modifier = Modifier
+                        .metallicGoldBevelBorder(cornerRadius = 50.dp, borderWidth = 1.75.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    lerp(badgeColor, Color.White, 0.20f),
+                                    badgeColor,
+                                )
+                            )
+                        )
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .testTag("active_game_category_badge"),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = category.title,
-                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = Color.White,
                         maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     )
                 }
 
                 if (isTeamUp) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = Color(0xFF0F766E),
-                        border = BorderStroke(1.dp, ArenaGoldBright.copy(alpha = 0.8f)),
-                        modifier = Modifier.testTag("active_game_team_up_badge"),
+                    Box(
+                        modifier = Modifier
+                            .metallicGoldBevelBorder(cornerRadius = 50.dp, borderWidth = 1.5.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xFF0A245C))
+                            .padding(horizontal = 7.dp, vertical = 4.dp)
+                            .testTag("active_game_team_up_badge"),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = stringResource(R.string.team_up_badge),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = ArenaGoldBright,
                             maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                         )
                     }
                 } else if (aiDifficulty != null) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = Color(0xFF1E3A8A),
-                        border = BorderStroke(1.dp, ArenaGoldBright.copy(alpha = 0.7f)),
-                        modifier = Modifier.testTag("active_game_ai_difficulty_badge"),
+                    Box(
+                        modifier = Modifier
+                            .metallicGoldBevelBorder(cornerRadius = 50.dp, borderWidth = 1.5.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xFF061B4B))
+                            .padding(horizontal = 7.dp, vertical = 4.dp)
+                            .testTag("active_game_ai_difficulty_badge"),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = aiDifficulty.displayName.uppercase(),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
                             color = ArenaGoldBright,
                             maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                         )
                     }
                 }
@@ -448,20 +506,33 @@ private fun GameTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                IconButton(
-                    onClick = onToggleAutoMove,
-                    modifier = Modifier.testTag("game_auto_move_button"),
+                TopBarVerticalDivider()
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(width = 32.dp, height = 42.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onToggleAutoMove)
+                        .testTag("game_auto_move_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Bolt,
                         contentDescription = stringResource(R.string.auto_move_label),
-                        tint = if (autoMoveEnabled) ArenaGoldBright else Color.White.copy(alpha = 0.6f),
+                        tint = if (autoMoveEnabled) ArenaGoldBright else Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
 
-                IconButton(
-                    onClick = onToggleSound,
-                    modifier = Modifier.testTag("game_sound_button"),
+                TopBarVerticalDivider()
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(width = 32.dp, height = 42.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onToggleSound)
+                        .testTag("game_sound_button"),
                 ) {
                     Icon(
                         imageVector = if (soundEnabled) {
@@ -473,33 +544,56 @@ private fun GameTopBar(
                             if (soundEnabled) R.string.sound_mute_desc else R.string.sound_unmute_desc
                         ),
                         tint = if (soundEnabled) Color.White else Color.White.copy(alpha = 0.55f),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
 
-                IconButton(
-                    onClick = onRestart,
-                    modifier = Modifier.testTag("game_restart_button"),
+                TopBarVerticalDivider()
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(width = 32.dp, height = 42.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onRestart)
+                        .testTag("game_restart_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = stringResource(R.string.restart_match),
                         tint = Color.White,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
 
-                IconButton(
-                    onClick = onOpenRules,
-                    modifier = Modifier.testTag("game_rules_button"),
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(width = 32.dp, height = 42.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onOpenRules)
+                        .testTag("game_rules_button"),
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
                         contentDescription = stringResource(R.string.how_to_play_button),
                         tint = Color.White,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun TopBarVerticalDivider() {
+    Box(
+        modifier = Modifier
+            .width(1.dp)
+            .height(20.dp)
+            .background(Color(0xFF4778D4).copy(alpha = 0.65f))
+    )
 }
 
 @Composable
@@ -514,7 +608,7 @@ private fun CornerPlayersRow(
     if (leftPlayer == null && rightPlayer == null) return
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (leftPlayer != null) {
             ArcadePlayerPod(
@@ -541,7 +635,7 @@ private fun CornerPlayersRow(
 }
 
 /**
- * Gold-and-blue double-framed arcade player pod matching the screenshot's side player widgets.
+ * Gold-framed royal-blue capsule player pod matching the uploaded HUD screenshots.
  */
 @Composable
 private fun ArcadePlayerPod(
@@ -551,33 +645,22 @@ private fun ArcadePlayerPod(
     modifier: Modifier = Modifier,
 ) {
     val podScale by animateFloatAsState(
-        targetValue = if (isCurrentTurn) 1.03f else 0.98f,
+        targetValue = if (isCurrentTurn) 1.02f else 0.99f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMediumLow,
         ),
         label = "pod_scale",
     )
-    val outerBorder by animateColorAsState(
-        targetValue = if (isCurrentTurn) ArenaGoldBright else ArenaGold.copy(alpha = 0.55f),
-        animationSpec = tween(durationMillis = 250),
-        label = "pod_border",
+    val podTopColor by animateColorAsState(
+        targetValue = if (isCurrentTurn) {
+            lerp(Color(0xFF1246AE), player.color.primaryColor, 0.22f)
+        } else {
+            Color(0xFF0F3D9B)
+        },
+        animationSpec = tween(durationMillis = 240),
+        label = "pod_top_color",
     )
-    val innerGradient = if (isCurrentTurn) {
-        Brush.verticalGradient(
-            colors = listOf(
-                player.color.primaryColor.copy(alpha = 0.42f),
-                ArenaCardSurface,
-            )
-        )
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(
-                ArenaBlueMid.copy(alpha = 0.72f),
-                ArenaNavyDeep.copy(alpha = 0.90f),
-            )
-        )
-    }
 
     Box(
         modifier = modifier
@@ -586,64 +669,95 @@ private fun ArcadePlayerPod(
                 scaleY = podScale
             }
             .shadow(
-                elevation = if (isCurrentTurn) 8.dp else 3.dp,
-                shape = RoundedCornerShape(14.dp),
+                elevation = if (isCurrentTurn) 6.dp else 3.dp,
+                shape = RoundedCornerShape(50),
                 ambientColor = Color.Black,
                 spotColor = Color.Black,
             )
-            .border(
-                width = if (isCurrentTurn) 2.25.dp else 1.dp,
-                color = outerBorder,
-                shape = RoundedCornerShape(14.dp),
+            .metallicGoldBevelBorder(
+                cornerRadius = 50.dp,
+                borderWidth = if (isCurrentTurn) 2.5.dp else 2.dp,
             )
-            .clip(RoundedCornerShape(14.dp))
-            .background(innerGradient)
-            .padding(horizontal = 9.dp, vertical = 6.dp),
+            .clip(RoundedCornerShape(50))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        podTopColor,
+                        Color(0xFF061E58),
+                        Color(0xFF031036),
+                    )
+                )
+            ),
     ) {
+        // Subtle glossy top highlight
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(14.dp)
+                .align(Alignment.TopCenter)
+                .padding(horizontal = 12.dp, vertical = 2.dp)
+                .clip(RoundedCornerShape(50))
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.22f),
+                            Color.Transparent,
+                        )
+                    )
+                )
+        )
+
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 7.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            // Left circular colored ring badge with crisp white center dot
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(28.dp)
+                    .metallicGoldBevelBorder(cornerRadius = 14.dp, borderWidth = 2.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                lerp(player.color.primaryColor, Color.White, 0.18f),
+                                player.color.primaryColor,
+                            )
+                        )
+                    )
+                    .border(0.75.dp, Color(0x66000000), CircleShape),
+            ) {
+                if (player.hasWon) {
+                    Icon(
+                        imageVector = Icons.Rounded.EmojiEvents,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .border(0.5.dp, Color(0x55000000), CircleShape)
+                    )
+                }
+            }
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                // Mini glossy circular avatar emblem with crisp thin black + gold double rim
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(27.dp)
-                        .clip(CircleShape)
-                        .border(1.dp, ArenaGoldBright, CircleShape)
-                        .padding(1.dp)
-                        .clip(CircleShape)
-                        .background(player.color.primaryColor)
-                        .border(0.75.dp, Color.Black, CircleShape),
-                ) {
-                    if (player.hasWon) {
-                        Icon(
-                            imageVector = Icons.Rounded.EmojiEvents,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.92f))
-                                .border(0.5.dp, Color.Black, CircleShape)
-                        )
-                    }
-                }
-
                 Text(
                     text = player.name,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (isCurrentTurn) FontWeight.Bold else FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -651,55 +765,80 @@ private fun ArcadePlayerPod(
                 )
 
                 if (isTeamUp) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = if (player.color.teamNumber() == 1) Color(0xFF0F766E) else Color(0xFF7C2D12),
-                        border = BorderStroke(0.75.dp, ArenaGoldBright.copy(alpha = 0.75f)),
+                    Box(
+                        modifier = Modifier
+                            .metallicGoldBevelBorder(cornerRadius = 50.dp, borderWidth = 1.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (player.color.teamNumber() == 1) Color(0xFF0F766E) else Color(0xFF7C2D12))
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
                     ) {
                         Text(
                             text = stringResource(R.string.team_short_label, player.color.teamNumber()),
-                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 9.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = Color.White,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                            maxLines = 1,
                         )
                     }
                 }
 
                 if (player.isComputer) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = Color(0xFF1E3A8A),
-                        border = BorderStroke(0.75.dp, ArenaGoldBright.copy(alpha = 0.75f)),
+                    Box(
+                        modifier = Modifier
+                            .metallicGoldBevelBorder(cornerRadius = 50.dp, borderWidth = 1.25.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xFF061B4B))
+                            .padding(horizontal = 6.dp, vertical = 1.dp),
                     ) {
                         Text(
                             text = stringResource(R.string.cpu_label),
-                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 9.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = ArenaGoldBright,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                            maxLines = 1,
                         )
                     }
                 }
             }
 
-            // 4 pawn home-status dots along the right edge with thin black line borders
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(16.dp)
+                    .background(Color(0xFF4778D4).copy(alpha = 0.65f))
+            )
+
+            // 4 pawn home-status dots along the right edge
             Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(end = 3.dp),
             ) {
                 player.tokens.forEach { token ->
                     Box(
                         modifier = Modifier
-                            .size(10.dp)
+                            .size(9.dp)
                             .clip(CircleShape)
                             .background(
-                                if (token.isHome) player.color.primaryColor
-                                else Color.White.copy(alpha = 0.22f)
+                                if (token.isHome) {
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            lerp(player.color.primaryColor, Color.White, 0.25f),
+                                            player.color.primaryColor,
+                                        )
+                                    )
+                                } else {
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color(0xFF78A7FF),
+                                            Color(0xFF426CC9),
+                                        )
+                                    )
+                                }
                             )
                             .border(
-                                width = 0.6.dp,
-                                color = if (token.isHome) Color.Black else Color.Black.copy(alpha = 0.55f),
+                                width = 0.65.dp,
+                                color = if (token.isHome) Color.Black else Color(0x88041238),
                                 shape = CircleShape,
                             )
                     )
@@ -744,25 +883,40 @@ private fun DiceControlDock(
             .fillMaxWidth()
             .shadow(
                 elevation = 6.dp,
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(22.dp),
                 ambientColor = Color.Black,
                 spotColor = Color.Black,
             )
-            .border(
-                width = 1.5.dp,
-                color = ArenaGold.copy(alpha = 0.78f),
-                shape = RoundedCornerShape(20.dp),
-            )
-            .clip(RoundedCornerShape(20.dp))
+            .metallicGoldBevelBorder(cornerRadius = 22.dp, borderWidth = 2.75.dp)
+            .clip(RoundedCornerShape(22.dp))
             .background(
-                Brush.horizontalGradient(
+                Brush.verticalGradient(
                     colors = listOf(
-                        ArenaNavyDeep.copy(alpha = 0.94f),
-                        ArenaCardSurface.copy(alpha = 0.94f),
+                        Color(0xFF0E3A94),
+                        Color(0xFF051B54),
+                        Color(0xFF031036),
                     )
                 )
             ),
     ) {
+        // Subtle glossy top highlight strip
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(18.dp)
+                .align(Alignment.TopCenter)
+                .padding(horizontal = 12.dp, vertical = 2.dp)
+                .clip(RoundedCornerShape(50))
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.20f),
+                            Color.Transparent,
+                        )
+                    )
+                )
+        )
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -784,18 +938,36 @@ private fun DiceControlDock(
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(9.dp),
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(15.dp)
+                                    .size(16.dp)
                                     .clip(CircleShape)
-                                    .background(activePlayer.color.primaryColor)
-                                    .border(0.75.dp, Color.Black, CircleShape)
+                                    .background(
+                                        Brush.radialGradient(
+                                            colors = listOf(
+                                                Color.White,
+                                                lerp(activePlayer.color.primaryColor, Color.White, 0.35f),
+                                                activePlayer.color.primaryColor,
+                                                activePlayer.color.borderColor,
+                                            ),
+                                            center = Offset(4f, 4f),
+                                            radius = 22f,
+                                        )
+                                    )
+                                    .border(0.75.dp, Color(0x88000000), CircleShape)
                             )
                             Text(
                                 text = stringResource(R.string.turn_indicator, playerName),
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 19.sp,
+                                    shadow = Shadow(
+                                        color = Color(0x99000000),
+                                        offset = Offset(0f, 1.5f),
+                                        blurRadius = 3f,
+                                    ),
+                                ),
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
                                 maxLines = 1,
@@ -805,7 +977,15 @@ private fun DiceControlDock(
 
                         Text(
                             text = message,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 15.sp,
+                                shadow = Shadow(
+                                    color = Color(0x88000000),
+                                    offset = Offset(0f, 1f),
+                                    blurRadius = 2f,
+                                ),
+                            ),
+                            fontWeight = FontWeight.SemiBold,
                             color = ArenaGoldBright,
                             modifier = Modifier.testTag("game_status_text"),
                         )

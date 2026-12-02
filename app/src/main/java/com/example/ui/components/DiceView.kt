@@ -42,7 +42,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.game.PlayerColor
-import com.example.ui.theme.ArenaGoldBright
 
 @Composable
 fun TactileDiceButton(
@@ -100,9 +99,14 @@ fun TactileDiceButton(
     val shape = RoundedCornerShape(18.dp)
 
     val diceTopColor by animateColorAsState(
-        targetValue = playerColor.primaryColor,
+        targetValue = androidx.compose.ui.graphics.lerp(playerColor.primaryColor, Color.White, 0.22f),
         animationSpec = tween(durationMillis = 240),
         label = "dice_top_color",
+    )
+    val diceMidColor by animateColorAsState(
+        targetValue = playerColor.primaryColor,
+        animationSpec = tween(durationMillis = 240),
+        label = "dice_mid_color",
     )
     val diceBottomColor by animateColorAsState(
         targetValue = playerColor.borderColor,
@@ -124,30 +128,29 @@ fun TactileDiceButton(
                 rotationY = rotY
             }
             .shadow(
-                elevation = if (canRoll) 12.dp else 4.dp,
+                elevation = if (canRoll) 8.dp else 3.dp,
                 shape = shape,
-                ambientColor = if (canRoll) ArenaGoldBright else playerColor.primaryColor,
-                spotColor = if (canRoll) ArenaGoldBright else playerColor.primaryColor,
+                ambientColor = Color.Black,
+                spotColor = Color.Black,
+            )
+            .metallicGoldBevelBorder(
+                cornerRadius = 18.dp,
+                borderWidth = if (canRoll) 2.75.dp else 2.dp,
             )
             .clip(shape)
             .background(
                 brush = Brush.verticalGradient(
                     colors = listOf(
                         diceTopColor,
+                        diceMidColor,
                         diceBottomColor,
                     )
                 )
             )
             .border(
                 width = 0.75.dp,
-                color = Color.Black,
+                color = Color(0x66000000),
                 shape = shape,
-            )
-            .padding(0.75.dp)
-            .border(
-                width = if (canRoll) 1.75.dp else 1.dp,
-                color = if (canRoll) ArenaGoldBright else Color.White.copy(alpha = 0.7f),
-                shape = RoundedCornerShape(17.dp),
             )
             .testTag("roll_dice_button")
             .semantics {

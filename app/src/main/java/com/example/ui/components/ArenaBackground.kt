@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import android.graphics.BlurMaskFilter
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,74 +11,69 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.ArenaBlueBase
 import com.example.ui.theme.ArenaBlueMid
 import com.example.ui.theme.ArenaBlueTile
 import com.example.ui.theme.ArenaNavyDeep
-import com.example.ui.theme.GlowGoldBorder
-import com.example.ui.theme.GlowGoldShadow
 import kotlin.math.ceil
 
 /**
- * Matches CSS:
- * border: 3px solid #EDBA25;
- * box-shadow: 0 0 12px #FFC107, 0 0 22px rgba(255,193,7,0.65);
+ * Crisp 3D metallic gold bevel border matching the uploaded UI frames without outer blur glow.
  */
-fun Modifier.glowingGoldCssBorder(
-    cornerRadius: Dp = 12.dp,
-    borderWidth: Dp = 3.dp,
-    borderColor: Color = GlowGoldBorder,
-    shadowColor: Color = GlowGoldShadow,
+fun Modifier.metallicGoldBevelBorder(
+    cornerRadius: Dp = 16.dp,
+    borderWidth: Dp = 2.5.dp,
+    outerHighlight: Color = Color(0xFFFFEA70),
+    midGold: Color = Color(0xFFF5B700),
+    deepGold: Color = Color(0xFFB57800),
 ): Modifier = this
-    .drawBehind {
-        val radiusPx = cornerRadius.toPx()
-        drawIntoCanvas { canvas ->
-            val outerPaint = Paint().asFrameworkPaint().apply {
-                isAntiAlias = true
-                color = shadowColor.copy(alpha = 0.65f).toArgb()
-                maskFilter = BlurMaskFilter(22.dp.toPx(), BlurMaskFilter.Blur.OUTER)
-            }
-            canvas.nativeCanvas.drawRoundRect(
-                0f,
-                0f,
-                size.width,
-                size.height,
-                radiusPx,
-                radiusPx,
-                outerPaint,
-            )
-
-            val innerPaint = Paint().asFrameworkPaint().apply {
-                isAntiAlias = true
-                color = shadowColor.toArgb()
-                maskFilter = BlurMaskFilter(12.dp.toPx(), BlurMaskFilter.Blur.OUTER)
-            }
-            canvas.nativeCanvas.drawRoundRect(
-                0f,
-                0f,
-                size.width,
-                size.height,
-                radiusPx,
-                radiusPx,
-                innerPaint,
-            )
-        }
-    }
     .border(
         width = borderWidth,
-        color = borderColor,
+        brush = Brush.verticalGradient(
+            colors = listOf(outerHighlight, midGold, deepGold, midGold)
+        ),
         shape = RoundedCornerShape(cornerRadius),
     )
 
 /**
- * Renders the royal-blue geometric tabletop mosaic seen behind the board in the reference UI.
+ * Draws the royal-blue vertical gradient + subtle 45-degree diamond quilt texture inside cards.
+ */
+fun Modifier.royalBlueDiamondCardBackground(
+    topColor: Color = Color(0xFF0B358D),
+    midColor: Color = Color(0xFF061E5C),
+    bottomColor: Color = Color(0xFF031036),
+): Modifier = this.drawBehind {
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(topColor, midColor, bottomColor)
+        )
+    )
+    val cell = 26.dp.toPx()
+    val cols = ceil(size.width / cell).toInt() + 2
+    val rows = ceil(size.height / (cell * 0.5f)).toInt() + 2
+    for (r in -1 until rows) {
+        for (c in -1 until cols) {
+            val cx = c * cell + (if (r and 1 != 0) cell * 0.5f else 0f)
+            val cy = r * cell * 0.5f
+            if ((r + c) and 1 == 0) {
+                val p = Path().apply {
+                    moveTo(cx, cy - cell * 0.5f)
+                    lineTo(cx + cell * 0.5f, cy)
+                    lineTo(cx, cy + cell * 0.5f)
+                    lineTo(cx - cell * 0.5f, cy)
+                    close()
+                }
+                drawPath(path = p, color = Color(0xFF3E8CFF).copy(alpha = 0.065f))
+            }
+        }
+    }
+}
+
+/**
+ * Renders the royal-blue geometric square tabletop mosaic seen behind the cards in the reference UI.
  */
 @Composable
 fun ArenaMosaicBackground(
@@ -135,7 +129,7 @@ fun ArenaMosaicBackground(
         drawRect(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    ArenaBlueTile.copy(alpha = 0.28f),
+                    ArenaBlueTile.copy(alpha = 0.30f),
                     Color.Transparent,
                 ),
                 center = Offset(size.width * 0.5f, size.height * 0.48f),

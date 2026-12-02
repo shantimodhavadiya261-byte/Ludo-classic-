@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.SoundManager
 import com.example.data.GamePersistence
+import com.example.data.PlayerProfileState
 import com.example.game.AiDifficulty
 import com.example.game.BoardEffectEvent
 import com.example.game.GameCategory
@@ -33,12 +34,14 @@ enum class ScreenDestination {
 }
 
 enum class LobbyStep {
+    HOME,
     SELECT_GAME,
     MATCH_SETUP,
+    PLAYER_SEATS,
 }
 
 data class LobbySetupState(
-    val step: LobbyStep = LobbyStep.SELECT_GAME,
+    val step: LobbyStep = LobbyStep.HOME,
     val selectedCategory: GameCategory = GameCategory.CLASSIC,
     val oneKillStartPawnsOut: Int = 0,
     val matchMode: MatchMode = MatchMode.COMPUTER,
@@ -59,6 +62,7 @@ data class LobbySetupState(
 data class LudoUiState(
     val destination: ScreenDestination = ScreenDestination.LOBBY,
     val lobby: LobbySetupState = LobbySetupState(),
+    val profile: PlayerProfileState = PlayerProfileState(),
     val activeGame: GameState? = null,
     val savedGame: GameState? = null,
     val autoMoveSingleOption: Boolean = false,
@@ -66,7 +70,12 @@ data class LudoUiState(
     val showRulesSheet: Boolean = false,
     val lastCapturedNotification: String? = null,
     val boardEffect: BoardEffectEvent? = null,
-)
+) {
+    val isDailyBonusAvailable: Boolean
+        get() = currentEpochDay() > profile.lastDailyBonusEpochDay
+}
+
+private fun currentEpochDay(): Long = System.currentTimeMillis() / 86_400_000L
 
 class LudoViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -84,9 +93,11 @@ class LudoViewModel(application: Application) : AndroidViewModel(application) {
             val saved = persistence.savedGameFlow.first()
             val autoMove = persistence.autoMoveFlow.first()
             val soundEnabled = persistence.soundEnabledFlow.first()
+            val profile = persistence.profileFlow.first()
             soundManager.setEnabled(soundEnabled)
             _uiState.update {
                 it.copy(
+                    profile = profile,
                     savedGame = saved,
                     autoMoveSingleOption = autoMove,
                     soundEnabled = soundEnabled,
@@ -122,10 +133,86 @@ class LudoViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun openModeFromHome(mode: MatchMode) {
+        selectMatchMode(mode)
+        _uiState.update { state ->
+            state.copy(lobby = state.lobby.copy(step = LobbyStep.SELECT_GAME))
+        }
+    }
+
+    fun openSelectGameFromHome() {
+        soundManager.playClick()
+        _uiState.update { state ->
+            state.copy(lobby = state.lobby.copy(step = LobbyStep.SELECT_GAME))
+        }
+    }
+
+    fun backToHome() {
+        soundManager.playClick()
+        _uiState.update { state ->
+            state.copy(lobby = state.lobby.copy(step = LobbyStep.HOME))
+        }
+    }
+
+    fun updateProfileName(newName: String) {
+        val cleaned = newName.trim().take(14).ifEmpty { "Player123" }
+        soundManager.playClick()
+        val updated = _uiState.value.profile.copy(playerName = cleaned)
+        _uiState.update { it.copy(profile = updated) }
+        viewModelScope.launch { persistence.saveProfile(updated) }
+    }
+
+    fun claimDailyBonus() {
+        val state = _uiState.value
+        val today = currentEpochDay()
+        if (today <= state.profile.lastDailyBonusEpochDay) return
+        soundManager.playHomeChime()
+        val updated = state.profile.copy(
+            coins = state.profile.coins + 500,
+            stars = state.profile.stars + 50,
+            lastDailyBonusEpochDay = today,
+        )
+        _uiState.update { it.copy(profile = updated) }
+        viewModelScope.launch { persistence.saveProfile(updated) }
+    }
+
+    fun purchaseOrEquipStoreItem(itemId: String, title: String, cost: Int) {
+        val current = _uiState.value.profile
+        val updated = if (itemId in current.unlockedItems) {
+            soundManager.playClick()
+            current.copy(equippedTitle = title)
+        } else if (current.coins >= cost) {
+            soundManager.playHomeChime()
+            current.copy(
+                coins = current.coins - cost,
+                unlockedItems = current.unlockedItems + itemId,
+                equippedTitle = title,
+            )
+        } else {
+            return
+        }
+        _uiState.update { it.copy(profile = updated) }
+        viewModelScope.launch { persistence.saveProfile(updated) }
+    }
+
     fun backToSelectGame() {
         soundManager.playClick()
         _uiState.update { state ->
             state.copy(lobby = state.lobby.copy(step = LobbyStep.SELECT_GAME))
+        }
+    }
+
+    fun goToPlayerSeats() {
+        soundManager.playClick()
+        _uiState.update { state ->
+            state.copy(lobby = state.lobby.copy(step = LobbyStep.PLAYER_SEATS))
+        }
+    }
+
+    fun backToMatchSetup() {
+        soundManager.playClick()
+        _uiState.update { state ->
+            state.copy(lobby = state.lobby.copy(step = LobbyStep.MATCH_SETUP))
         }
     }
 
@@ -366,10 +453,12 @@ class LudoViewModel(application: Application) : AndroidViewModel(application) {
             aiDifficulty = state.lobby.aiDifficulty,
             isTeamUp = state.lobby.matchMode.isTeamUp,
         )
+        val updatedProfile = state.profile.copy(matchesPlayed = state.profile.matchesPlayed + 1)
         _uiState.update {
             it.copy(
                 destination = ScreenDestination.GAME,
-                lobby = it.lobby.copy(step = LobbyStep.SELECT_GAME),
+                lobby = it.lobby.copy(step = LobbyStep.HOME),
+                profile = updatedProfile,
                 activeGame = newGame,
                 savedGame = newGame,
                 lastCapturedNotification = null,
@@ -377,6 +466,7 @@ class LudoViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             persistence.saveGame(newGame)
+            persistence.saveProfile(updatedProfile)
         }
         maybeScheduleComputerTurn()
     }
@@ -437,7 +527,7 @@ class LudoViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 destination = ScreenDestination.LOBBY,
-                lobby = it.lobby.copy(step = LobbyStep.SELECT_GAME),
+                lobby = it.lobby.copy(step = LobbyStep.HOME),
                 savedGame = if (stableGame?.turnPhase == TurnPhase.GAME_OVER) null else stableGame,
             )
         }
@@ -739,13 +829,27 @@ class LudoViewModel(application: Application) : AndroidViewModel(application) {
             }
             else -> null
         }
+        val currentProfile = _uiState.value.profile
+        val humanCaptureCount = if (!mover.isComputer) outcome.capturedColors.size else 0
+        val humanWon = outcome.updatedState.turnPhase == TurnPhase.GAME_OVER &&
+            outcome.updatedState.winner?.isComputer == false
+        val updatedProfile = currentProfile.copy(
+            capturesMade = currentProfile.capturesMade + humanCaptureCount,
+            matchesWon = currentProfile.matchesWon + if (humanWon) 1 else 0,
+            coins = currentProfile.coins + (humanCaptureCount * 25) + (if (humanWon) 250 else 0),
+            stars = currentProfile.stars + (humanCaptureCount * 10) + (if (humanWon) 50 else 0),
+        )
         _uiState.update { state ->
             state.copy(
+                profile = updatedProfile,
                 activeGame = outcome.updatedState,
                 savedGame = if (outcome.updatedState.turnPhase == TurnPhase.GAME_OVER) null else outcome.updatedState,
                 lastCapturedNotification = captureNote,
                 boardEffect = effect,
             )
+        }
+        if (updatedProfile != currentProfile) {
+            viewModelScope.launch { persistence.saveProfile(updatedProfile) }
         }
         if (outcome.updatedState.turnPhase == TurnPhase.GAME_OVER) {
             persistence.clearSavedGame()

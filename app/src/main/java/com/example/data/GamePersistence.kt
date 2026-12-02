@@ -3,7 +3,10 @@ package com.example.data
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.game.AiDifficulty
 import com.example.game.GameCategory
@@ -18,6 +21,18 @@ import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
 
+data class PlayerProfileState(
+    val playerName: String = "Player123",
+    val coins: Int = 12560,
+    val stars: Int = 1250,
+    val matchesPlayed: Int = 0,
+    val matchesWon: Int = 0,
+    val capturesMade: Int = 0,
+    val lastDailyBonusEpochDay: Long = -1L,
+    val unlockedItems: Set<String> = setOf("royal_rookie"),
+    val equippedTitle: String = "Royal Rookie",
+)
+
 private val Context.ludoDataStore by preferencesDataStore(name = "ludo_game_store")
 
 class GamePersistence(private val context: Context) {
@@ -25,6 +40,15 @@ class GamePersistence(private val context: Context) {
     private val keySavedGameJson = stringPreferencesKey("saved_game_json")
     private val keyAutoMoveSingle = booleanPreferencesKey("auto_move_single")
     private val keySoundEnabled = booleanPreferencesKey("sound_enabled")
+    private val keyProfileName = stringPreferencesKey("profile_name")
+    private val keyProfileCoins = intPreferencesKey("profile_coins")
+    private val keyProfileStars = intPreferencesKey("profile_stars")
+    private val keyMatchesPlayed = intPreferencesKey("matches_played")
+    private val keyMatchesWon = intPreferencesKey("matches_won")
+    private val keyCapturesMade = intPreferencesKey("captures_made")
+    private val keyLastBonusDay = longPreferencesKey("last_bonus_epoch_day")
+    private val keyUnlockedItems = stringSetPreferencesKey("unlocked_store_items")
+    private val keyEquippedTitle = stringPreferencesKey("equipped_title")
 
     val savedGameFlow: Flow<GameState?> = context.ludoDataStore.data.map { prefs ->
         val raw = prefs[keySavedGameJson] ?: return@map null
@@ -37,6 +61,34 @@ class GamePersistence(private val context: Context) {
 
     val soundEnabledFlow: Flow<Boolean> = context.ludoDataStore.data.map { prefs ->
         prefs[keySoundEnabled] ?: true
+    }
+
+    val profileFlow: Flow<PlayerProfileState> = context.ludoDataStore.data.map { prefs ->
+        PlayerProfileState(
+            playerName = prefs[keyProfileName] ?: "Player123",
+            coins = prefs[keyProfileCoins] ?: 12560,
+            stars = prefs[keyProfileStars] ?: 1250,
+            matchesPlayed = prefs[keyMatchesPlayed] ?: 0,
+            matchesWon = prefs[keyMatchesWon] ?: 0,
+            capturesMade = prefs[keyCapturesMade] ?: 0,
+            lastDailyBonusEpochDay = prefs[keyLastBonusDay] ?: -1L,
+            unlockedItems = prefs[keyUnlockedItems] ?: setOf("royal_rookie"),
+            equippedTitle = prefs[keyEquippedTitle] ?: "Royal Rookie",
+        )
+    }
+
+    suspend fun saveProfile(profile: PlayerProfileState) {
+        context.ludoDataStore.edit { prefs ->
+            prefs[keyProfileName] = profile.playerName
+            prefs[keyProfileCoins] = profile.coins
+            prefs[keyProfileStars] = profile.stars
+            prefs[keyMatchesPlayed] = profile.matchesPlayed
+            prefs[keyMatchesWon] = profile.matchesWon
+            prefs[keyCapturesMade] = profile.capturesMade
+            prefs[keyLastBonusDay] = profile.lastDailyBonusEpochDay
+            prefs[keyUnlockedItems] = profile.unlockedItems
+            prefs[keyEquippedTitle] = profile.equippedTitle
+        }
     }
 
     suspend fun saveGame(state: GameState) {
